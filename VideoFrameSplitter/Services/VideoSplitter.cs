@@ -1,4 +1,12 @@
+
+
 namespace VideoFrameSplitter.Services;
+
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using Xabe.FFmpeg;
+using Xabe.FFmpeg.Downloader;
 
 public class VideoSplitter : IVideoSplitter
 {
@@ -24,8 +32,24 @@ public class VideoSplitter : IVideoSplitter
                              ?? throw new InvalidOperationException("Unable to determine directory.");
     }
     
-    public void SplitInFrames()
+    /// <summary>
+    /// Splits the MP4 into sequential JPEGs in a subfolder named after the file (without extension).
+    /// </summary>
+    public async Task SplitInFramesAsync()
     {
-        
-    }    
+        string baseName    = Path.GetFileNameWithoutExtension(FileName);
+        string outputDir   = Path.Combine(FileRootFolderPath, baseName);
+        Directory.CreateDirectory(outputDir);
+
+        // ensure FFmpeg binaries are present (downloads once to %USERPROFILE%/.cache/ffmpeg by default)
+        await FFmpegDownloader.GetLatestVersion(FFmpegVersion.Official);
+
+        // build and start conversion
+        string input       = FullPath;
+        string pattern     = Path.Combine(outputDir, $"{baseName}_%05d.jpg");
+        var conversion     = FFmpeg.Conversions.New()
+            .AddParameter($"-i \"{input}\" -q:v 2 \"{pattern}\"", ParameterPosition.PreInput);
+
+        await conversion.Start();
+    }
 }

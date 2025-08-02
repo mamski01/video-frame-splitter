@@ -1,8 +1,14 @@
 {
   "version": 2,
-  "dgSpecHash": "g6Zwvy7IO2U=",
+  "dgSpecHash": "c9gQocAakZg=",
   "success": true,
   "projectFilePath": "C:\\Users\\MAXIMDESK\\source\\repos\\VideoFrameSplitter\\VideoFrameSplitter\\VideoFrameSplitter.csproj",
-  "expectedPackageFiles": [],
+  "expectedPackageFiles": [
+    "C:\\Users\\MAXIMDESK\\.nuget\\packages\\system.io.pipelines\\9.0.0\\system.io.pipelines.9.0.0.nupkg.sha512",
+    "C:\\Users\\MAXIMDESK\\.nuget\\packages\\system.text.encodings.web\\9.0.0\\system.text.encodings.web.9.0.0.nupkg.sha512",
+    "C:\\Users\\MAXIMDESK\\.nuget\\packages\\system.text.json\\9.0.0\\system.text.json.9.0.0.nupkg.sha512",
+    "C:\\Users\\MAXIMDESK\\.nuget\\packages\\xabe.ffmpeg\\6.0.1\\xabe.ffmpeg.6.0.1.nupkg.sha512",
+    "C:\\Users\\MAXIMDESK\\.nuget\\packages\\xabe.ffmpeg.downloader\\6.0.1\\xabe.ffmpeg.downloader.6.0.1.nupkg.sha512"
+  ],
   "logs": []
 }

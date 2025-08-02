@@ -1,5 +1,11 @@
-﻿string?  filePath = null;
+﻿using VideoFrameSplitter.Services;
 
+string?  filePath = null;
+
+if (args.Length < 2)
+{
+    Console.Error.WriteLine("Number of arguments must be at least 2.");
+}
 for (int i = 0; i < args.Length; i++)
 {
     var current = args[i];
@@ -8,6 +14,8 @@ for (int i = 0; i < args.Length; i++)
     switch (current, next)
     {
         case ("-f" or "--file", not null):
+            
+            next = next.Trim('"');
             // Validate that the path exists
             if (!File.Exists(next))
             {
@@ -35,7 +43,9 @@ for (int i = 0; i < args.Length; i++)
 if (filePath is not null)
 {
     Console.WriteLine($"Processing MP4 file: {filePath}");
-    // TODO: break it down into frames
+    VideoSplitter splitter = new VideoSplitter(filePath);
+    await splitter.SplitInFramesAsync();
+    Console.WriteLine($"Finished, check inside the {splitter.FileRootFolderPath} folder.");
 }
 else
 {
