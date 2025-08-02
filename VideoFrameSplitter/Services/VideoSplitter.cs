@@ -14,22 +14,37 @@ public class VideoSplitter : IVideoSplitter
     public string FileName { get; }
     public string FileRootFolderPath { get; }
 
-    public VideoSplitter(string fullPath)
+    private VideoSplitter(string fullPath)
     {
+        // assign your properties but do _not_ call downloader here
+        FullPath = fullPath;
+        FileName = Path.GetFileName(fullPath);
+        FileRootFolderPath = Path.GetDirectoryName(fullPath)
+                             ?? throw new InvalidOperationException("Unable to determine directory.");
+    }
+
+    /// <summary>
+    /// Async factory to create & prepare the splitter.
+    /// </summary>
+    public static async Task<VideoSplitter> CreateAsync(string fullPath)
+    {
+        // run your validation exactly as in the ctor
         if (string.IsNullOrWhiteSpace(fullPath))
             throw new ArgumentException("Path cannot be empty.", nameof(fullPath));
-
         fullPath = Path.GetFullPath(fullPath);
-
         if (!File.Exists(fullPath))
             throw new FileNotFoundException("File not found.", fullPath);
         if (!fullPath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("File must have an .mp4 extension.", nameof(fullPath));
 
-        FullPath = fullPath;
-        FileName = Path.GetFileName(fullPath);
-        FileRootFolderPath = Path.GetDirectoryName(fullPath)
-                             ?? throw new InvalidOperationException("Unable to determine directory.");
+        // now actually create
+        var splitter = new VideoSplitter(fullPath);
+
+        // and asynchronously download FFmpeg
+        await FFmpegDownloader.GetLatestVersion(FFmpegVersion.Official)
+            .ConfigureAwait(false);
+
+        return splitter;
     }
     
     /// <summary>
@@ -41,8 +56,7 @@ public class VideoSplitter : IVideoSplitter
         string outputDir   = Path.Combine(FileRootFolderPath, baseName);
         Directory.CreateDirectory(outputDir);
 
-        // ensure FFmpeg binaries are present (downloads once to %USERPROFILE%/.cache/ffmpeg by default)
-        await FFmpegDownloader.GetLatestVersion(FFmpegVersion.Official);
+        
 
         // build and start conversion
         string input       = FullPath;

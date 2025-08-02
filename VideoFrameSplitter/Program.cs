@@ -43,7 +43,7 @@ for (int i = 0; i < args.Length; i++)
 if (filePath is not null)
 {
     Console.WriteLine($"Processing MP4 file: {filePath}");
-    VideoSplitter splitter = new VideoSplitter(filePath);
+    VideoSplitter splitter = await VideoSplitter.CreateAsync(filePath);
     await splitter.SplitInFramesAsync();
     Console.WriteLine($"Finished, check inside the {splitter.FileRootFolderPath} folder.");
 }
