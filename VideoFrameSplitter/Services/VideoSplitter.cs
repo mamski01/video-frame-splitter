@@ -12,6 +12,7 @@ public class VideoSplitter : IVideoSplitter
 {
     public string FullPath { get; }
     public string FileName { get; }
+    public string FileNameWithoutExtension { get; }
     public string FileRootFolderPath { get; }
 
     private VideoSplitter(string fullPath)
@@ -19,6 +20,7 @@ public class VideoSplitter : IVideoSplitter
         // assign your properties but do _not_ call downloader here
         FullPath = fullPath;
         FileName = Path.GetFileName(fullPath);
+        FileNameWithoutExtension = Path.GetFileNameWithoutExtension(fullPath);
         FileRootFolderPath = Path.GetDirectoryName(fullPath)
                              ?? throw new InvalidOperationException("Unable to determine directory.");
     }
@@ -52,10 +54,9 @@ public class VideoSplitter : IVideoSplitter
     /// </summary>
     public async Task SplitInFramesAsync()
     {
-        string baseName    = Path.GetFileNameWithoutExtension(FileName);
+        string baseName    = this.FileNameWithoutExtension;
         string outputDir   = Path.Combine(FileRootFolderPath, baseName);
         Directory.CreateDirectory(outputDir);
-
         
 
         // build and start conversion
