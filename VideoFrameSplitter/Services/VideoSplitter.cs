@@ -67,4 +67,55 @@ public class VideoSplitter : IVideoSplitter
 
         await conversion.Start();
     }
+
+   /// <summary>
+/// Splits the MP4 into per-frame difference images against a provided image,
+/// saving JPEGs in a subfolder named "{OriginalFileName}_diff".
+/// </summary>
+/// <param name="diffImagePath">Path to the reference image to diff against.</param>
+/// <exception cref="ArgumentException">
+/// Thrown if diffImagePath is null/empty or not a supported image extension.
+/// </exception>
+/// <exception cref="FileNotFoundException">
+/// Thrown if the diff image file does not exist.
+/// </exception>
+public async Task SplitInFramesDiffFromImageAsync(string diffImagePath)
+{
+    // 1) Validate diffImagePath
+    if (string.IsNullOrWhiteSpace(diffImagePath))
+        throw new ArgumentException("Path cannot be empty.", nameof(diffImagePath));
+
+    diffImagePath = Path.GetFullPath(diffImagePath);
+    if (!File.Exists(diffImagePath))
+        throw new FileNotFoundException("Diff image not found.", diffImagePath);
+
+    // Only allow common raster formats
+    var supported = new[] { ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tiff" };
+    var ext = Path.GetExtension(diffImagePath);
+    if (!supported.Contains(ext, StringComparer.OrdinalIgnoreCase))
+        throw new ArgumentException(
+            $"Diff image must be one of: {string.Join(", ", supported)}", 
+            nameof(diffImagePath));
+
+    // 2) Prepare output directory
+    string baseName  = $"{FileNameWithoutExtension}_diff";
+    string outputDir = Path.Combine(FileRootFolderPath, baseName);
+    Directory.CreateDirectory(outputDir);
+
+    // 3) Build FFmpeg command:
+    //    -i <video>       : input video
+    //    -loop 1 -i <img> : loop the static image for the duration of the video
+    //    -filter_complex "[0:v][1:v]blend=all_mode='difference'"
+    //    -vsync 0         : output exactly one image per input frame
+    //    -q:v 2           : high‐quality JPEG
+    string inputVideo = FullPath;
+    string pattern    = Path.Combine(outputDir, $"{baseName}_%05d.jpg");
+
+    var conversion = FFmpeg.Conversions.New()
+        .AddParameter($@"-i ""{inputVideo}"" -loop 1 -i ""{diffImagePath}"" -filter_complex ""[0:v][1:v]blend=all_mode='difference'"" -vsync 0 -q:v 2 ""{pattern}""",
+                      ParameterPosition.PreInput);
+
+    // 4) Run the conversion
+    await conversion.Start().ConfigureAwait(false);
+}
 }
