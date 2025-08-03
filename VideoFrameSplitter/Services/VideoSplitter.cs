@@ -1,12 +1,16 @@
-
+using SixLabors.ImageSharp.Formats.Jpeg;
 
 namespace VideoFrameSplitter.Services;
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Xabe.FFmpeg;
 using Xabe.FFmpeg.Downloader;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
+using SixLabors.ImageSharp.Processing;
 
 public class VideoSplitter : IVideoSplitter
 {
@@ -17,7 +21,6 @@ public class VideoSplitter : IVideoSplitter
 
     private VideoSplitter(string fullPath)
     {
-        // assign your properties but do _not_ call downloader here
         FullPath = fullPath;
         FileName = Path.GetFileName(fullPath);
         FileNameWithoutExtension = Path.GetFileNameWithoutExtension(fullPath);
@@ -30,92 +33,114 @@ public class VideoSplitter : IVideoSplitter
     /// </summary>
     public static async Task<VideoSplitter> CreateAsync(string fullPath)
     {
-        // run your validation exactly as in the ctor
         if (string.IsNullOrWhiteSpace(fullPath))
             throw new ArgumentException("Path cannot be empty.", nameof(fullPath));
+
         fullPath = Path.GetFullPath(fullPath);
+
         if (!File.Exists(fullPath))
             throw new FileNotFoundException("File not found.", fullPath);
+
         if (!fullPath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("File must have an .mp4 extension.", nameof(fullPath));
 
-        // now actually create
         var splitter = new VideoSplitter(fullPath);
-
-        // and asynchronously download FFmpeg
         await FFmpegDownloader.GetLatestVersion(FFmpegVersion.Official)
             .ConfigureAwait(false);
-
         return splitter;
     }
-    
+
     /// <summary>
-    /// Splits the MP4 into sequential JPEGs in a subfolder named after the file (without extension).
+    /// Splits the MP4 into sequential JPEGs (maxFrames limit) in a subfolder named after the file.
     /// </summary>
-    public async Task SplitInFramesAsync()
+    /// <param name="maxFrames">Maximum number of frames to extract (default 1000).</param>
+    public async Task SplitInFramesAsync(int maxFrames = 1000)
     {
-        string baseName    = this.FileNameWithoutExtension;
-        string outputDir   = Path.Combine(FileRootFolderPath, baseName);
+        string baseName  = FileNameWithoutExtension;
+        string outputDir = Path.Combine(FileRootFolderPath, baseName);
         Directory.CreateDirectory(outputDir);
-        
 
-        // build and start conversion
-        string input       = FullPath;
-        string pattern     = Path.Combine(outputDir, $"{baseName}_%05d.jpg");
-        var conversion     = FFmpeg.Conversions.New()
-            .AddParameter($"-i \"{input}\" -q:v 2 \"{pattern}\"", ParameterPosition.PreInput);
+        string pattern = Path.Combine(outputDir, $"{baseName}_%05d.jpg");
+        string args    = $"-i \"{FullPath}\" -q:v 2 -frames:v {maxFrames} \"{pattern}\"";
 
-        await conversion.Start();
+        var conversion = FFmpeg.Conversions.New()
+            .AddParameter(args, ParameterPosition.PreInput);
+
+        await conversion.Start().ConfigureAwait(false);
     }
 
-   /// <summary>
-/// Splits the MP4 into per-frame difference images against a provided image,
-/// saving JPEGs in a subfolder named "{OriginalFileName}_diff".
-/// </summary>
-/// <param name="diffImagePath">Path to the reference image to diff against.</param>
-/// <exception cref="ArgumentException">
-/// Thrown if diffImagePath is null/empty or not a supported image extension.
-/// </exception>
-/// <exception cref="FileNotFoundException">
-/// Thrown if the diff image file does not exist.
-/// </exception>
-public async Task SplitInFramesDiffFromImageAsync(string diffImagePath)
-{
-    // 1) Validate diffImagePath
-    if (string.IsNullOrWhiteSpace(diffImagePath))
-        throw new ArgumentException("Path cannot be empty.", nameof(diffImagePath));
+/// <summary>
+    /// Splits the MP4 into per-frame difference masks against a provided image,
+    /// black where frames and reference match within tolerance, otherwise show frame pixel.
+    /// </summary>
+    /// <param name="diffImagePath">Path to the reference image.</param>
+    /// <param name="maxFrames">Maximum frames to process.</param>
+    /// <param name="tolerance">Channel difference tolerance (0–255).</param>
+    public async Task SplitInFramesDiffFromImageAsync(
+        string diffImagePath,
+        int maxFrames = 1000,
+        byte tolerance = 12)
+    {
+        if (string.IsNullOrWhiteSpace(diffImagePath))
+            throw new ArgumentException("Path cannot be empty.", nameof(diffImagePath));
 
-    diffImagePath = Path.GetFullPath(diffImagePath);
-    if (!File.Exists(diffImagePath))
-        throw new FileNotFoundException("Diff image not found.", diffImagePath);
+        diffImagePath = Path.GetFullPath(diffImagePath);
+        if (!File.Exists(diffImagePath))
+            throw new FileNotFoundException("Diff image not found.", diffImagePath);
 
-    // Only allow common raster formats
-    var supported = new[] { ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tiff" };
-    var ext = Path.GetExtension(diffImagePath);
-    if (!supported.Contains(ext, StringComparer.OrdinalIgnoreCase))
-        throw new ArgumentException(
-            $"Diff image must be one of: {string.Join(", ", supported)}", 
-            nameof(diffImagePath));
+        string baseName  = $"{FileNameWithoutExtension}_diff";
+        string outputDir = Path.Combine(FileRootFolderPath, baseName);
+        Directory.CreateDirectory(outputDir);
 
-    // 2) Prepare output directory
-    string baseName  = $"{FileNameWithoutExtension}_diff";
-    string outputDir = Path.Combine(FileRootFolderPath, baseName);
-    Directory.CreateDirectory(outputDir);
+        // 1. Extract frames to temp directory
+        string tempDir = Path.Combine(FileRootFolderPath, $"{FileNameWithoutExtension}_temp");
+        if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        Directory.CreateDirectory(tempDir);
 
-    // 3) Build FFmpeg command:
-    //    -i <video>       : input video
-    //    -loop 1 -i <img> : loop the static image for the duration of the video
-    //    -filter_complex "[0:v][1:v]blend=all_mode='difference'"
-    //    -vsync 0         : output exactly one image per input frame
-    //    -q:v 2           : high‐quality JPEG
-    string inputVideo = FullPath;
-    string pattern    = Path.Combine(outputDir, $"{baseName}_%05d.jpg");
+        string framePattern = Path.Combine(tempDir, $"{FileNameWithoutExtension}_%05d.jpg");
+        await FFmpeg.Conversions.New()
+            .AddParameter(
+                $"-i \"{FullPath}\" -q:v 2 -frames:v {maxFrames} \"{framePattern}\"",
+                ParameterPosition.PreInput)
+            .Start()
+            .ConfigureAwait(false);
 
-    var conversion = FFmpeg.Conversions.New()
-        .AddParameter($@"-i ""{inputVideo}"" -loop 1 -i ""{diffImagePath}"" -filter_complex ""[0:v][1:v]blend=all_mode='difference'"" -vsync 0 -q:v 2 ""{pattern}""",
-                      ParameterPosition.PreInput);
+        // 2. Load reference image once
+        using Image<Rgba32> reference = Image.Load<Rgba32>(diffImagePath);
 
-    // 4) Run the conversion
-    await conversion.Start().ConfigureAwait(false);
-}
+        // 3. Process each extracted frame
+        var frameFiles = Directory.EnumerateFiles(tempDir, "*.jpg")
+                                  .OrderBy(f => f)
+                                  .Take(maxFrames);
+        int count = 1;
+        foreach (var framePath in frameFiles)
+        {
+            using Image<Rgba32> frame = Image.Load<Rgba32>(framePath);
+            int width  = Math.Min(frame.Width,  reference.Width);
+            int height = Math.Min(frame.Height, reference.Height);
+
+            using var mask = new Image<Rgba32>(width, height);
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width;  x++)
+            {
+                Rgba32 pxFrame = frame[x, y];
+                Rgba32 pxRef   = reference[x, y];
+                bool nearEqual =
+                    Math.Abs(pxFrame.R - pxRef.R) <= tolerance &&
+                    Math.Abs(pxFrame.G - pxRef.G) <= tolerance &&
+                    Math.Abs(pxFrame.B - pxRef.B) <= tolerance;
+
+                mask[x, y] = nearEqual
+                    ? new Rgba32(0, 0, 0)
+                    : pxFrame;
+            }
+
+            string outFile = Path.Combine(outputDir, $"{baseName}_{count:D5}.jpg");
+            mask.SaveAsJpeg(outFile, new JpegEncoder());
+            count++;
+        }
+
+        // 4. Cleanup temp frames
+        Directory.Delete(tempDir, true);
+    }
 }
